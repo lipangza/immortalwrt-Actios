@@ -34,3 +34,22 @@ if [ ! -d package/libs/libffi ]; then
   cp -r /tmp/imm_libffi/package/libs/libffi package/libs/libffi
   rm -rf /tmp/imm_libffi
 fi
+
+# ===== 去除 4G（管理 + 驱动 + 库）=====
+# openstick-tweaks 是 ufi003 设备 profile 强制带的包，它的 DEPENDS 里有：
+#   +qmi-modem-410-init  +PACKAGE_luci:luci-proto-modemmanager
+# 不删这两条，make defconfig 会把 qmi-modem-410-init / modemmanager / luci-proto-modemmanager 重新选上，
+# 导致 ufi003.config 里的关闭失效。此处只改 feed 里的依赖，不装任何新东西。
+for mk in feeds/*/utils/openstick-tweaks/Makefile; do
+  [ -f "$mk" ] || continue
+  sed -i 's/+qmi-modem-410-init//g; s/+PACKAGE_luci:luci-proto-modemmanager//g' "$mk" || true
+  echo "[DIY] 已从 $mk 移除 4G 相关依赖"
+done
+
+# openstick-tweaks 的 uci-defaults 会建一个 proto=modemmanager 的 modem 接口，
+# 4G 去掉后该协议不存在，LuCI 接口页会显示未知协议。改成 proto=none，留个空壳不报错。
+for tw in feeds/*/utils/openstick-tweaks/files/openstick_tweak; do
+  [ -f "$tw" ] || continue
+  sed -i "s/uci set network.modem.proto='modemmanager'/uci set network.modem.proto='none'/" "$tw" || true
+  echo "[DIY] 已把 $tw 里的 modem 接口协议改为 none"
+done
