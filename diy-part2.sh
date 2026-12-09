@@ -34,14 +34,3 @@ if [ ! -d package/libs/libffi ]; then
   cp -r /tmp/imm_libffi/package/libs/libffi package/libs/libffi
   rm -rf /tmp/imm_libffi
 fi
-
-# ===== 去除 luci-proto-modemmanager =====
-# openstick-tweaks 的 DEPENDS 里带了条件依赖 +PACKAGE_luci:luci-proto-modemmanager，
-# 只要固件选了 luci，Kconfig 就会把它强制拉进来（所以 ufi003.config 写 "is not set" 也没用）。
-# 这里把该依赖去掉，让 .config 里的关闭真正生效。
-# 只移除 LuCI 前端；modemmanager 守护进程与其 netifd 拨号脚本（lib/netifd/proto/modemmanager.sh）保留，4G 上网不受影响。
-for mk in feeds/*/utils/openstick-tweaks/Makefile; do
-  [ -f "$mk" ] || continue
-  sed -i 's/+PACKAGE_luci:luci-proto-modemmanager//g' "$mk" || true
-  echo "[DIY] 已从 $mk 移除 luci-proto-modemmanager 依赖"
-done
