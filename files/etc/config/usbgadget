@@ -1,0 +1,12 @@
+config usbgadget 'gadget'
+	# USB 网卡功能：ecm（Linux/安卓/Mac 通用，推荐）/ ncm / rndis（Windows 老版本更友好）
+	option function 'ecm'
+	# 想要 Windows 免驱识别就改成 rndis；想要安卓/电脑都稳就保持 ecm
+	option vid '0x1d6b'
+	option pid '0x0104'
+	# 生成的 usb0 挂到哪个网桥（空字符串表示不挂，只做纯 USB 网卡）
+	option bridge 'br-lan'
+	# gadget 名称，别和已装 usbgadget 包冲突
+	option name 'g1'
+	# 1 = 开机自动启动
+	option enabled '1'

@@ -5,4 +5,7 @@
 # cd /root/picoclaw && ./picoclaw-launcher -public > /root/picoclaw/picoclaw.log 2>&1 &
 # SimAdmin 这个是管理sim手机卡的程序，开源地址：https://github.com/3899/SimAdmin
 # cd /root/simadmin && ./simadmin > /root/simadmin/simadmin.log 2>&1 &
+# USB 网卡：开机把设备做成 USB 以太网设备（插电脑/手机可被识别）
+# 配置在 /etc/config/usbgadget，可用 /etc/init.d/usbgadget restart 手动重启
+[ -x /etc/init.d/usbgadget ] && /etc/init.d/usbgadget start
 exit 0

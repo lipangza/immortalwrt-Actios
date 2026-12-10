@@ -1,0 +1,126 @@
+#!/bin/sh /etc/rc.common
+# 把随身 WiFi（MSM8916）做成一个 USB 网卡：插电脑/手机后被识别为以太网设备
+# 依赖固件里已有的：kmod-usb-gadget*、kmod-fs-configfs
+# 依赖关系：ecm -> kmod-usb-gadget-eth，ncm -> kmod-usb-gadget-ncm，rndis -> kmod-usb-gadget-eth
+
+START=95
+STOP=10
+
+CFG_ROOT=/sys/kernel/config/usb_gadget
+
+log() { logger -t usbgadget "$*"; }
+
+get_opt() {
+	uci -q get usbgadget.gadget."$1" 2>/dev/null
+}
+
+gadget_dir() {
+	local n
+	n=$(get_opt name)
+	echo "$CFG_ROOT/${n:-g1}"
+}
+
+attach_bridge() {
+	local br="$1" i=0 iface=""
+
+	while [ $i -lt 30 ]; do
+		for cand in usb0 usb1 ncm0; do
+			[ -e "/sys/class/net/$cand" ] && iface="$cand" && break
+		done
+		[ -n "$iface" ] && break
+		sleep 0.5
+		i=$((i + 1))
+	done
+
+	if [ -z "$iface" ]; then
+		log "未发现 usb 网卡接口，跳过挂桥"
+		return 0
+	fi
+
+	ip link set "$iface" up 2>/dev/null
+	if [ -n "$br" ]; then
+		ip link set "$iface" master "$br" 2>/dev/null || brctl addif "$br" "$iface" 2>/dev/null
+		log "已把 $iface 挂到 $br"
+	else
+		log "$iface 已 up（未挂桥）"
+		return 0
+	fi
+
+	# 让内网 DHCP 能分地址给对端
+	[ -x /etc/init.d/dnsmasq ] && /etc/init.d/dnsmasq reload 2>/dev/null
+}
+
+start() {
+	[ "$(get_opt enabled)" = "0" ] && { log "配置里已禁用"; return 0; }
+
+	if [ ! -d /sys/class/udc ]; then
+		log "没有 UDC，控制器不支持 device 模式"
+		return 1
+	fi
+	mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config 2>/dev/null
+
+	local fn vid pid br name g
+	fn=$(get_opt function); fn=${fn:-ecm}
+	vid=$(get_opt vid);       vid=${vid:-0x1d6b}
+	pid=$(get_opt pid);       pid=${pid:-0x0104}
+	br=$(get_opt bridge);     br=${br:-br-lan}
+	name=$(get_opt name);     name=${name:-g1}
+	g="$CFG_ROOT/$name"
+
+	[ -d "$g" ] && { log "gadget 已存在，先卸载"; stop; }
+
+	mkdir -p "$g" || { log "创建 $g 失败"; return 1; }
+	cd "$g" || return 1
+
+	echo "$vid" > idVendor
+	echo "$pid" > idProduct
+	echo 0x0100 > bcdDevice
+	echo 0x0200 > bcdUSB
+
+	mkdir -p strings/0x409
+	echo "0123456789"            > strings/0x409/serialnumber
+	echo "OpenStick"             > strings/0x409/manufacturer
+	echo "UFI003 USB Ethernet"   > strings/0x409/product
+
+	mkdir -p configs/c.1/strings/0x409
+	echo "$fn"  > configs/c.1/strings/0x409/configuration
+	echo 250    > configs/c.1/MaxPower
+
+	case "$fn" in
+		rndis) mkdir -p functions/rndis.usb0 && ln -sf functions/rndis.usb0 configs/c.1/ ;;
+		ncm)   mkdir -p functions/ncm.usb0   && ln -sf functions/ncm.usb0   configs/c.1/ ;;
+		*)     fn=ecm
+		       mkdir -p functions/ecm.usb0   && ln -sf functions/ecm.usb0   configs/c.1/ ;;
+	esac
+
+	UDC_NAME=$(ls /sys/class/udc 2>/dev/null | head -n1)
+	if [ -z "$UDC_NAME" ]; then
+		log "UDC 列表为空，无法绑定"
+		return 1
+	fi
+	echo "$UDC_NAME" > UDC || { log "绑定 UDC 失败"; return 1; }
+	log "gadget 已启动：$fn / $UDC_NAME"
+
+	attach_bridge "$br"
+}
+
+stop() {
+	g=$(gadget_dir)
+	[ -d "$g" ] || return 0
+	cd / 2>/dev/null
+	echo "" > "$g/UDC" 2>/dev/null
+	sleep 0.3
+	rm -f  "$g"/configs/c.1/* 2>/dev/null
+	rmdir  "$g"/configs/c.1/strings/0x409 2>/dev/null
+	rmdir  "$g"/configs/c.1 2>/dev/null
+	rmdir  "$g"/functions/* 2>/dev/null
+	rmdir  "$g"/strings/0x409 2>/dev/null
+	rmdir  "$g" 2>/dev/null
+	log "gadget 已卸载"
+}
+
+restart() {
+	stop
+	sleep 1
+	start
+}
